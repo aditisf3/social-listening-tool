@@ -1,10 +1,30 @@
-# Render Blueprint — deploys Signal Desk as a static site.
-# Docs: https://render.com/docs/blueprint-spec
+# Render Blueprint — Signal Desk as a FastAPI web service.
+# Serves the frontend at "/" and the API under "/api". Docs:
+# https://render.com/docs/blueprint-spec
 services:
   - type: web
     name: signal-desk
-    runtime: static
-    # No build step: the site is a single static index.html.
-    buildCommand: ""
-    # Serve the frontend/ directory, which contains index.html.
-    staticPublishPath: frontend
+    runtime: python
+    plan: free
+    buildCommand: "pip install -r requirements.txt"
+    startCommand: "uvicorn backend.main:app --host 0.0.0.0 --port $PORT"
+    healthCheckPath: /api/health
+    # A mounted persistent disk so the SQLite DB survives restarts/redeploys.
+    disk:
+      name: signal-desk-data
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: PYTHON_VERSION
+        value: "3.11.9"
+      # Persist SQLite on the mounted disk above.
+      - key: DATABASE_URL
+        value: "sqlite:////var/data/signal_desk.db"
+      # Reddit is optional — the app runs without it (shows a clear message).
+      # Set these in the Render dashboard, never in this file.
+      - key: REDDIT_CLIENT_ID
+        sync: false
+      - key: REDDIT_CLIENT_SECRET
+        sync: false
+      - key: REDDIT_USER_AGENT
+        sync: false
