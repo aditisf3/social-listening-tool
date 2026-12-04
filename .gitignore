@@ -1,0 +1,8 @@
+# OS / editor
+.DS_Store
+.idea/
+.vscode/
+*.swp
+
+# Local env (for when the backend is added later)
+.env
