@@ -124,18 +124,28 @@ all without live network calls.
 
 ## Deploy to Render
 
-`render.yaml` defines a **Python web service** that installs `requirements.txt`,
-starts FastAPI with Uvicorn, serves the frontend at `/`, exposes `/api`, and
-mounts a 1 GB persistent disk for the SQLite database.
+`render.yaml` defines a **free-tier Python web service** that installs
+`requirements.txt`, starts FastAPI with Uvicorn, serves the frontend at `/`,
+exposes `/api`, and passes the `/api/health` health check.
 
 1. Log in at <https://render.com> with GitHub.
-2. **New → Blueprint**, select this repo, and apply.
+2. **New → Blueprint**, select this repo (branch `main`), and apply.
 3. (Optional) In **Environment**, add `REDDIT_CLIENT_ID`, `REDDIT_CLIENT_SECRET`,
-   and `REDDIT_USER_AGENT`. Leave them unset to run with Bluesky/RSS/CSV only.
+   and `REDDIT_USER_AGENT`. Leave them unset to run with Bluesky/RSS/CSV only —
+   Reddit then reports "Reddit credentials not configured" and the other
+   sources keep working.
 4. Render gives you a public URL. Bluesky, RSS, and CSV work with no secrets.
 
-> The free tier sleeps after inactivity (first request wakes it in a few
-> seconds). The mounted disk keeps stored mentions across restarts.
+> **Free-tier storage is temporary.** This blueprint uses **no persistent disk**
+> (disks are a paid Render feature). The SQLite database lives at
+> `/tmp/signal_desk.db`, which is writable but **ephemeral**: stored mentions
+> and analysis runs **reset whenever the service restarts or redeploys**. That
+> is fine for a demo — just re-run an analysis to repopulate. For durable
+> storage, upgrade to a plan with a persistent disk and point `DATABASE_URL`
+> at a mounted path (e.g. `sqlite:////var/data/signal_desk.db`).
+>
+> The free tier also **sleeps after inactivity**; the first request after an
+> idle period takes ~30–50s to wake the service.
 
 ## Notes on live data
 
