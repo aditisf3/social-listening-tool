@@ -1,66 +1,141 @@
-# Signal Desk — Social Listening Prototype
+# Signal Desk — Social Listening Tool
 
-A functional front-end prototype for a social listening dashboard. It runs
-entirely in the browser on **demo data** — no backend, no API calls, no build
-step. Every control works: navigation, filtering, status updates, CSV upload
-recognition, and real file downloads (CSV + report).
+A full-stack social listening dashboard. A **FastAPI** backend collects public
+mentions from **Reddit**, **Bluesky**, and **RSS** feeds (plus **CSV** upload),
+stores them in **SQLite**, runs basic sentiment + topic analysis, and serves the
+existing **Signal Desk** dashboard. The UI falls back to built-in demo data when
+no live results or credentials are available, so it always renders.
 
-## What's here
+> ⚠️ **Never commit `.env`.** It holds your credentials and is gitignored.
+> `.env.example` lists the variable names only — never real secrets.
+
+## Project structure
 
 ```
-frontend/index.html   The entire app: HTML + CSS + JavaScript, self-contained
-render.yaml           Render static-site deploy config
+backend/
+  main.py               FastAPI app, routes, CSV/report export, serves frontend
+  database.py           SQLite engine/session + config (reads .env)
+  models.py             SQLModel tables (tracked searches, runs, mentions)
+  schemas.py            Pydantic schemas + the shared normalized mention shape
+  services/
+    reddit_service.py   Reddit connector (OAuth; isolated here)
+    bluesky_service.py  Bluesky public-read connector (no credentials needed)
+    rss_service.py      RSS/Atom feed fetch + parse (feedparser)
+    analysis_service.py Sentiment, topic categorization, aggregations, demo data
+  tests_smoke.py        In-process smoke tests (no network required)
+frontend/
+  index.html            The dashboard (unchanged design; wired to the API)
+requirements.txt
+.env.example
+render.yaml             Render deployment (Python web service)
 ```
 
-Plain HTML/CSS/JavaScript — no framework. The design is the original Signal
-Desk prototype, unchanged: dark-blue sidebar, Overview dashboard, metric cards,
-conversation-volume chart, topic bars, independent voices, and the
-Conversations / Competitors / Trends / Report pages, with the same colors,
-spacing, typography, and responsive behavior.
+## Local setup
 
-## Run it locally
-
-It's a static site. Easiest ways to open it:
+**1. Create and activate a virtual environment**
 
 ```bash
-# Option 1 — open the file directly
-open frontend/index.html          # macOS (or double-click it)
-
-# Option 2 — serve it (recommended; behaves exactly like production)
-cd frontend
-python3 -m http.server 8000
-# then visit http://localhost:8000
+cd social-listening-tool
+python3 -m venv .venv
+source .venv/bin/activate          # Windows: .venv\Scripts\activate
 ```
 
-No dependencies to install.
+**2. Install requirements**
 
-## What works (all on demo data)
+```bash
+pip install -r requirements.txt
+```
 
-- **Sidebar navigation** and **top tabs** switch between Overview,
-  Conversations, Competitors, Trends, and Report.
-- **Brand** and **Search terms** fields, plus **Run analysis**, update the
-  status line (brand, number of tracked terms, number of selected sources).
-- **Source checkboxes** (Bluesky · RSS · CSV) filter the conversation table;
-  deselecting all shows an empty-state message.
-- **CSV upload** recognizes a selected `.csv` file and confirms it.
-- **Download CSV** downloads the currently visible conversations as a real
-  `.csv` file (`signal-desk-conversations.csv`).
-- **Export report** downloads a readable summary as `signal-desk-report.txt`,
-  built from the current brand, terms, sources, and conversations.
+**3. Copy the env template and fill in what you have**
 
-## Deploy (Render static site)
+```bash
+cp .env.example .env
+```
 
-`render.yaml` is included. In Render: **New → Blueprint**, pick this repo, and
-apply — it serves `frontend/`. (If you use **New → Static Site** instead, set
-**Build Command** empty and **Publish Directory** to `frontend`.)
+Open `.env` and set values. Everything is optional for a first run:
 
-## Roadmap (next steps, not yet built)
+- **Reddit credentials** go here:
+  ```
+  REDDIT_CLIENT_ID=...
+  REDDIT_CLIENT_SECRET=...
+  REDDIT_USER_AGENT=signal-desk/0.2 by your_reddit_username
+  ```
+  Create a **script** app at <https://www.reddit.com/prefs/apps> to get the id
+  and secret. If these are blank, the Reddit connector is skipped with the
+  message **“Reddit credentials not configured”** — it never crashes.
+- **Bluesky** needs nothing — public search works without credentials.
+- **Database**: `DATABASE_URL` defaults to a local `signal_desk.db` file.
 
-The prototype intentionally stays on demo data until the UI is locked. Planned
-next, in order:
+**4. Run the backend**
 
-1. Backend service (will serve `frontend/index.html` and expose data APIs)
-2. Real data sources: **Reddit**, **Bluesky**, **RSS**
-3. API credentials, kept out of git (via a gitignored `.env`)
-4. Sentiment analysis
-5. Database persistence
+```bash
+uvicorn backend.main:app --reload
+```
+
+**5. Open the frontend**
+
+Visit <http://127.0.0.1:8000> — the backend serves the dashboard at `/` and the
+API under `/api`.
+
+### How to add RSS feeds
+
+RSS feed URLs are sent with the analysis request in the `rss_feeds` field of
+`POST /api/analyze`. Select the **RSS feeds** source, then provide feed URLs.
+In the current UI, you can set them from the browser console before running:
+
+```js
+rssFeeds.push('https://hnrss.org/newest', 'https://www.theverge.com/rss/index.xml');
+```
+
+(If no feeds are provided, the API returns **“No RSS feeds added”**.) A dedicated
+input for feed URLs is a planned UI addition.
+
+## API routes
+
+| Method | Path                 | Purpose |
+|--------|----------------------|---------|
+| GET    | `/api/health`        | Health + whether Reddit is configured |
+| POST   | `/api/analyze`       | Collect from selected sources, analyze, store |
+| GET    | `/api/mentions`      | Stored mentions (filter by `source`/`sentiment`) |
+| GET    | `/api/summary`       | Overview metrics |
+| GET    | `/api/trends`        | Conversation volume by month |
+| GET    | `/api/competitors`   | Competitor mention share |
+| POST   | `/api/upload-csv`    | Import a CSV of mentions |
+| GET    | `/api/export.csv`    | Download conversations as CSV |
+| GET    | `/api/export-report` | Download a readable text report |
+
+All sources normalize to one shape:
+`{source, author, text, url, published_at, topic, sentiment, engagement}`.
+
+## Tests
+
+```bash
+source .venv/bin/activate
+python -m backend.tests_smoke
+```
+
+Covers health, Reddit-missing-credentials handling, RSS parsing, sentiment/
+topic, analyze, mentions/summary/trends/competitors, CSV upload, and exports —
+all without live network calls.
+
+## Deploy to Render
+
+`render.yaml` defines a **Python web service** that installs `requirements.txt`,
+starts FastAPI with Uvicorn, serves the frontend at `/`, exposes `/api`, and
+mounts a 1 GB persistent disk for the SQLite database.
+
+1. Log in at <https://render.com> with GitHub.
+2. **New → Blueprint**, select this repo, and apply.
+3. (Optional) In **Environment**, add `REDDIT_CLIENT_ID`, `REDDIT_CLIENT_SECRET`,
+   and `REDDIT_USER_AGENT`. Leave them unset to run with Bluesky/RSS/CSV only.
+4. Render gives you a public URL. Bluesky, RSS, and CSV work with no secrets.
+
+> The free tier sleeps after inactivity (first request wakes it in a few
+> seconds). The mounted disk keeps stored mentions across restarts.
+
+## Notes on live data
+
+The connectors call real external services, so live collection needs an
+internet-connected host (local or Render). When a source returns nothing (no
+network, no credentials, or no feeds), the dashboard shows the built-in demo
+data and says so, rather than failing.
