@@ -33,7 +33,10 @@ def search(brand: str, terms: list[str], limit: int = 25) -> tuple[list[Normaliz
             resp.raise_for_status()
             data = resp.json()
     except httpx.HTTPError as exc:
-        return [], f"Bluesky request failed: {type(exc).__name__}"
+        return [], f"Bluesky could not be reached ({type(exc).__name__})"
+    except (ValueError, KeyError) as exc:
+        # Malformed/unexpected JSON payload — don't crash the whole analysis.
+        return [], f"Bluesky returned an unexpected response ({type(exc).__name__})"
 
     mentions: list[NormalizedMention] = []
     for item in data.get("posts", []):

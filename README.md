@@ -79,16 +79,20 @@ API under `/api`.
 
 ### How to add RSS feeds
 
-RSS feed URLs are sent with the analysis request in the `rss_feeds` field of
-`POST /api/analyze`. Select the **RSS feeds** source, then provide feed URLs.
-In the current UI, you can set them from the browser console before running:
+The dashboard has an **RSS feeds** row under “Data sources”:
 
-```js
-rssFeeds.push('https://hnrss.org/newest', 'https://www.theverge.com/rss/index.xml');
-```
+1. Paste a feed URL (e.g. `https://hnrss.org/newest`) into the RSS input and
+   click **Add feed** (or press Enter). Add as many as you like.
+2. Each feed appears as a removable chip; click the ✕ to remove one.
+3. Make sure the **RSS feeds** source toggle is selected, then click
+   **Run analysis** — the added feeds are sent with the request.
+4. If a feed can’t be reached, its chip turns red and a clear message appears
+   (e.g. *“RSS fetch failed for 1 feed(s)”*). With none added you’ll see
+   *“No RSS feeds added”*.
 
-(If no feeds are provided, the API returns **“No RSS feeds added”**.) A dedicated
-input for feed URLs is a planned UI addition.
+The feed list is kept for the current browser session (via `sessionStorage`),
+so it survives page reloads until you close the tab. Under the hood the URLs are
+sent in the `rss_feeds` field of `POST /api/analyze`.
 
 ## API routes
 

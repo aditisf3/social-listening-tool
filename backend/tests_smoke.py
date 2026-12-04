@@ -12,9 +12,70 @@ os.environ["DATABASE_URL"] = f"sqlite:///{_tmp.name}"
 
 from fastapi.testclient import TestClient  # noqa: E402
 
+from unittest.mock import patch  # noqa: E402
+
+import httpx  # noqa: E402
+
 from backend.main import app  # noqa: E402
 from backend import database  # noqa: E402
-from backend.services import analysis_service, rss_service, reddit_service  # noqa: E402
+from backend.services import (  # noqa: E402
+    analysis_service,
+    bluesky_service,
+    reddit_service,
+    rss_service,
+)
+
+
+# --- Test doubles for Bluesky HTTP (keeps tests hermetic: no real network) ---
+
+class _FakeResp:
+    def __init__(self, payload):
+        self._payload = payload
+
+    def raise_for_status(self):
+        pass
+
+    def json(self):
+        return self._payload
+
+
+class _FakeClient:
+    """Stands in for httpx.Client; returns a canned Bluesky search payload."""
+
+    payload = {
+        "posts": [
+            {
+                "uri": "at://did:plc:test/app.bsky.feed.post/abc",
+                "author": {"handle": "tester.bsky.social", "displayName": "Tester"},
+                "record": {
+                    "text": "Love the Logitech mouse battery performance",
+                    "createdAt": "2026-11-01T00:00:00Z",
+                },
+                "likeCount": 5,
+                "repostCount": 2,
+                "replyCount": 1,
+            }
+        ]
+    }
+
+    def __init__(self, *a, **k):
+        pass
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        pass
+
+    def get(self, *a, **k):
+        return _FakeResp(self.payload)
+
+
+class _FailingClient(_FakeClient):
+    """Simulates a Bluesky request that cannot be reached."""
+
+    def get(self, *a, **k):
+        raise httpx.ConnectError("simulated network failure")
 
 # Ensure tables exist for the in-process test (lifespan also does this under uvicorn).
 database.init_db()
@@ -59,11 +120,30 @@ check("sentiment positive", analysis_service.detect_sentiment("I love this, it's
 check("sentiment negative", analysis_service.detect_sentiment("This is terrible and broken") == "Negative")
 check("topic performance", analysis_service.categorize_topic("the battery and wireless speed is great") == "Performance")
 
-# 6. analyze with Bluesky (network likely blocked here) -> demo fallback, still 200
-r = client.post("/api/analyze", json={"brand": "Logitech", "terms": ["mouse"], "sources": ["Bluesky"], "limit": 3})
+# 5b. Bluesky connector: success path (mocked HTTP — no real network)
+with patch.object(httpx, "Client", _FakeClient):
+    bsky_items, bsky_msg = bluesky_service.search("Logitech", ["mouse"], 3)
+check("bluesky parses mocked response", len(bsky_items) == 1)
+check("bluesky normalized source", bsky_items and bsky_items[0].source == "Bluesky")
+check("bluesky engagement summed", bsky_items and bsky_items[0].engagement == 8)
+check("bluesky success message", "Bluesky search completed" in bsky_msg)
+
+# 5c. Bluesky connector: network failure is handled gracefully (no crash)
+with patch.object(httpx, "Client", _FailingClient):
+    fail_items, fail_msg = bluesky_service.search("Logitech", ["mouse"], 3)
+check("bluesky failure -> empty", fail_items == [])
+check("bluesky failure -> friendly message", "could not be reached" in fail_msg)
+
+# 6. analyze via Bluesky with mocked HTTP -> stores live mentions, 200 (deterministic)
+with patch.object(httpx, "Client", _FakeClient):
+    r = client.post(
+        "/api/analyze",
+        json={"brand": "Logitech", "terms": ["mouse"], "sources": ["Bluesky"], "limit": 3},
+    )
 check("analyze 200", r.status_code == 200)
 body = r.json()
 check("analyze has status", "status" in body and "Analysis completed" in body["status"])
+check("analyze stored live (not demo)", body.get("used_demo_data") is False and body.get("total_mentions") == 1)
 
 # 7. mentions / summary / trends / competitors all 200 and non-empty (demo fallback)
 r = client.get("/api/mentions")
