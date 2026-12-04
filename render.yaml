@@ -6,5 +6,5 @@ services:
     runtime: static
     # No build step: the site is a single static index.html.
     buildCommand: ""
-    # Serve the repository root, which contains index.html.
-    staticPublishPath: .
+    # Serve the frontend/ directory, which contains index.html.
+    staticPublishPath: frontend
